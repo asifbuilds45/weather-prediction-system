@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AtmosAI — Intelligent Weather Prediction</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        /* ── Rule Badge ── */
+        .rule-badge {
+            display: none;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin: 8px auto 0;
+            padding: 5px 14px;
+            border-radius: 20px;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            text-align: center;
+            max-width: 340px;
+        }
+        /* ── Log Panel ── */
+        .log-section { margin-top: 20px; }
+        .log-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 10px;
+        }
+        .log-count-badge {
+            background: rgba(255,255,255,0.12);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 20px; padding: 2px 10px;
+            font-size: 0.75rem; color: rgba(255,255,255,0.7);
+        }
+        .btn-refresh {
+            background: transparent;
+            border: 1px solid rgba(255,255,255,0.2);
+            color: rgba(255,255,255,0.6);
+            font-size: 0.8rem; padding: 4px 10px;
+            border-radius: 8px; cursor: pointer;
+            transition: 0.2s;
+        }
+        .btn-refresh:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        #logContainer { max-height: 240px; overflow-y: auto; }
+        #logContainer::-webkit-scrollbar { width: 3px; }
+        #logContainer::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); }
+        /* ── Email button full ── */
+        .btn-email-full {
+            width: 100%;
+            background: linear-gradient(135deg,rgba(102,126,234,0.3),rgba(102,126,234,0.15));
+            border: 1px solid rgba(102,126,234,0.5);
+            color: #fff; font-size: 0.9rem; font-weight: 600;
+            padding: 12px; border-radius: 12px;
+            cursor: pointer; transition: 0.3s;
+            margin-top: 12px;
+        }
+        .btn-email-full:hover { background: rgba(102,126,234,0.4); }
+        .btn-email-full:disabled { opacity: 0.5; cursor: not-allowed; }
+        /* ── alert-item critical ── */
+        .alert-item.critical { background: rgba(220,53,69,0.18); border: 1px solid rgba(220,53,69,0.4); }
+        .alert-item.success  { background: rgba(78,255,145,0.1);  border: 1px solid rgba(78,255,145,0.3); }
+    </style>
+</head>
+<body class="theme-default" id="appBody">
+
+    <div class="bg-gradient" id="bgGradient"></div>
+    <div class="bg-particles"></div>
+
+    <!-- ─── Auth Modal ── -->
+    <div class="modal-overlay" id="authModal">
+        <div class="modal-card">
+            <button class="modal-close" id="closeAuth">✕</button>
+            <div class="modal-tabs">
+                <button class="tab-btn active" id="tabLogin" onclick="switchTab('login')">Login</button>
+                <button class="tab-btn" id="tabRegister" onclick="switchTab('register')">Register</button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-icon">🌦️</div>
+                <h2 class="modal-title" id="authTitle">Welcome Back</h2>
+                <p class="modal-subtitle" id="authSubtitle">Sign in to enable smart alerts</p>
+                <div class="form-group">
+                    <label>Email Address</label>
+                    <input type="email" id="authEmail" placeholder="you@example.com">
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" id="authPassword" placeholder="••••••••">
+                </div>
+                <div id="registerExtra" style="display:none">
+                    <div class="form-group">
+                        <label>Confirm Password</label>
+                        <input type="password" id="authConfirm" placeholder="••••••••">
+                    </div>
+                </div>
+                <div class="auth-error" id="authError"></div>
+                <button class="btn-primary full-width" id="authSubmit" onclick="handleAuth()">Sign In</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ─── Settings Modal ── -->
+    <div class="modal-overlay" id="settingsModal">
+        <div class="modal-card">
+            <button class="modal-close" onclick="closeSettings()">✕</button>
+            <div class="modal-body">
+                <div class="modal-icon">⚙️</div>
+                <h2 class="modal-title">Alert Settings</h2>
+                <div class="form-group">
+                    <label>Alert Email Address</label>
+                    <input type="email" id="settingsEmail" placeholder="alerts@example.com">
+                </div>
+                <div class="toggle-row">
+                    <div>
+                        <div class="toggle-label">Email Notifications</div>
+                        <div class="toggle-desc">Receive weather alerts via email</div>
+                    </div>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="notifToggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <button class="btn-primary full-width" onclick="saveSettings()">Save Settings</button>
+                <button class="btn-ghost full-width" onclick="handleLogout()" style="margin-top:10px">Sign Out</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ─── Header ── -->
+    <header class="header glass">
+        <div class="header-inner">
+            <div class="logo">
+                <span class="logo-icon">🌤️</span>
+                <span class="logo-text">AtmosAI</span>
+            </div>
+            <nav class="header-nav">
+                <span class="nav-tag">ML + Rules</span>
+                <button class="btn-outline" onclick="triggerTrain()" id="trainBtn">🔄 Train</button>
+                <div id="userZone">
+                    <button class="btn-outline" onclick="openAuth()">🔐 Login</button>
+                </div>
+            </nav>
+        </div>
+    </header>
+
+    <!-- ─── Main Layout ── -->
+    <main class="main-layout">
+
+        <!-- LEFT: Input -->
+        <aside class="panel input-panel glass">
+            <h2 class="panel-title">📡 Weather Input</h2>
+
+            <div class="mode-selector">
+                <button class="mode-btn active" id="modeManual" onclick="setMode('manual')">
+                    <span>⌨️</span> Manual
+                </button>
+                <button class="mode-btn" id="modeCity" onclick="setMode('city')">
+                    <span>🏙️</span> City
+                </button>
+                <button class="mode-btn" id="modeAuto" onclick="setMode('auto')">
+                    <span>📍</span> Auto
+                </button>
+            </div>
+
+            <!-- City Input -->
+            <div id="cityInputSection" style="display:none" class="city-section">
+                <div class="search-row">
+                    <input type="text" id="cityInput" placeholder="Enter city name..."
+                        class="city-field" onkeydown="if(event.key==='Enter') fetchCityWeather()">
+                    <button class="search-btn" onclick="fetchCityWeather()">🔍</button>
+                </div>
+                <div id="cityInfo" class="city-info-card" style="display:none"></div>
+            </div>
+
+            <!-- Auto Location -->
+            <div id="autoSection" style="display:none" class="auto-section">
+                <button class="btn-location" onclick="detectLocation()">
+                    <span class="location-pulse"></span>
+                    📍 Detect My Location
+                </button>
+                <div id="locationInfo" class="city-info-card" style="display:none"></div>
+            </div>
+
+            <!-- Sliders -->
+            <div id="paramSection" class="param-section">
+                <div class="param-card">
+                    <div class="param-header">
+                        <span class="param-icon">🌡️</span>
+                        <span class="param-name">Temperature</span>
+                        <span class="param-value" id="tempVal">25°C</span>
+                    </div>
+                    <input type="range" min="18" max="34" step="0.1" value="25" id="tempSlider"
+                        class="slider-input" oninput="updateSlider('temp', this.value)">
+                    <div class="slider-range"><span>18°C</span><span>34°C</span></div>
+                </div>
+                <div class="param-card">
+                    <div class="param-header">
+                        <span class="param-icon">💧</span>
+                        <span class="param-name">Humidity</span>
+                        <span class="param-value" id="humVal">80%</span>
+                    </div>
+                    <input type="range" min="58" max="98" step="1" value="80" id="humSlider"
+                        class="slider-input" oninput="updateSlider('hum', this.value)">
+                    <div class="slider-range"><span>58%</span><span>98%</span></div>
+                </div>
+                <div class="param-card">
+                    <div class="param-header">
+                        <span class="param-icon">⏱️</span>
+                        <span class="param-name">Pressure</span>
+                        <span class="param-value" id="pressVal">1007 hPa</span>
+                    </div>
+                    <input type="range" min="1005" max="1009" step="0.5" value="1007" id="pressSlider"
+                        class="slider-input" oninput="updateSlider('press', this.value)">
+                    <div class="slider-range"><span>1005</span><span>1009</span></div>
+                </div>
+                <div class="param-card">
+                    <div class="param-header">
+                        <span class="param-icon">🌧️</span>
+                        <span class="param-name">Rainfall</span>
+                        <span class="param-value" id="rainVal">0.0 mm</span>
+                    </div>
+                    <input type="range" min="0" max="5" step="0.1" value="0" id="rainSlider"
+                        class="slider-input" oninput="updateSlider('rain', this.value)">
+                    <div class="slider-range"><span>0 mm</span><span>5 mm</span></div>
+                </div>
+                <div class="param-card">
+                    <div class="param-header">
+                        <span class="param-icon">💨</span>
+                        <span class="param-name">Wind Speed</span>
+                        <span class="param-value" id="windVal">2.0 m/s</span>
+                    </div>
+                    <input type="range" min="0.8" max="4.5" step="0.1" value="2" id="windSlider"
+                        class="slider-input" oninput="updateSlider('wind', this.value)">
+                    <div class="slider-range"><span>0.8 m/s</span><span>4.5 m/s</span></div>
+                </div>
+            </div>
+
+            <button class="predict-btn" id="predictBtn" onclick="runPrediction()">
+                <span id="predictBtnContent">
+                    <span class="btn-icon">🧠</span> Predict Weather
+                </span>
+            </button>
+        </aside>
+
+        <!-- CENTER: Result -->
+        <section class="panel result-panel glass" id="resultPanel">
+
+            <div id="defaultState" class="default-state">
+                <div class="default-icon">🌍</div>
+                <h3>Ready to Predict</h3>
+                <p>Use Manual sliders, City search, or Auto-location — then click Predict</p>
+                <div class="feature-chips">
+                    <span class="chip">🤖 Random Forest ML</span>
+                    <span class="chip">📏 Rule-Based Validation</span>
+                    <span class="chip">🌍 OpenWeather API</span>
+                    <span class="chip">📧 Email Alerts</span>
+                    <span class="chip">💾 JSON Logging</span>
+                </div>
+            </div>
+
+            <div id="loadingState" class="loading-state" style="display:none">
+                <div class="spinner-ring"></div>
+                <p class="loading-text">Analyzing with ML Model...</p>
+                <div class="loading-steps">
+                    <div class="load-step active" id="ls1">🔢 Processing inputs</div>
+                    <div class="load-step" id="ls2">🌲 Running Random Forest</div>
+                    <div class="load-step" id="ls3">📏 Rule-based validation</div>
+                    <div class="load-step" id="ls4">💾 Logging result</div>
+                </div>
+            </div>
+
+            <div id="resultState" style="display:none">
+
+                <div class="weather-hero" id="weatherHero">
+                    <div class="weather-icon-big" id="weatherIconBig">☀️</div>
+                    <div class="weather-condition" id="weatherCondition">Sunny</div>
+                    <div class="weather-location" id="weatherLocation">Manual Input</div>
+
+                    <!-- Rule-based validation badge -->
+                    <div class="rule-badge" id="ruleBadge"></div>
+
+                    <div class="confidence-container" style="margin-top:14px">
+                        <div class="confidence-label">
+                            <span>ML Confidence</span>
+                            <span class="conf-pct" id="confPct">95%</span>
+                        </div>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill" id="confFill" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="stats-grid" id="statsGrid">
+                    <div class="stat-card">
+                        <div class="stat-icon">🌡️</div>
+                        <div class="stat-label">Temperature</div>
+                        <div class="stat-val" id="statTemp">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">💧</div>
+                        <div class="stat-label">Humidity</div>
+                        <div class="stat-val" id="statHum">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">💨</div>
+                        <div class="stat-label">Wind Speed</div>
+                        <div class="stat-val" id="statWind">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">⏱️</div>
+                        <div class="stat-label">Pressure</div>
+                        <div class="stat-val" id="statPres">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">🌧️</div>
+                        <div class="stat-label">Rainfall</div>
+                        <div class="stat-val" id="statRain">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">🌡️</div>
+                        <div class="stat-label">Heat Index</div>
+                        <div class="stat-val" id="statHeat">—</div>
+                    </div>
+                </div>
+
+                <div class="prob-section">
+                    <h3 class="section-title">Class Probabilities</h3>
+                    <div class="prob-grid" id="probGrid"></div>
+                </div>
+
+                <div id="alertsSection" class="alerts-section" style="display:none">
+                    <h3 class="section-title">⚠️ Active Alerts</h3>
+                    <div id="alertsList"></div>
+                    <div id="alertActions" style="display:none">
+                        <button class="btn-email-full" onclick="triggerEmailAlert()">
+                            📧 Send Email Alert
+                        </button>
+                    </div>
+                </div>
+
+                <div class="model-badge">
+                    <span>🤖 Random Forest</span><span>•</span>
+                    <span>📏 Rule Validation</span><span>•</span>
+                    <span>💾 JSON Logged</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT: Charts + Log -->
+        <aside class="panel charts-panel glass">
+            <h2 class="panel-title">📊 Analytics</h2>
+
+            <div class="chart-tabs">
+                <button class="ctab active" onclick="showChart('temp',event)">🌡️</button>
+                <button class="ctab" onclick="showChart('humidity',event)">💧</button>
+                <button class="ctab" onclick="showChart('wind',event)">💨</button>
+                <button class="ctab" onclick="showChart('radar',event)">🎯</button>
+                <button class="ctab" onclick="showChart('dist',event)">🥧</button>
+            </div>
+
+            <div class="chart-container" id="chartTemp"><canvas id="tempChart"></canvas></div>
+            <div class="chart-container" id="chartHumidity" style="display:none"><canvas id="humidityChart"></canvas></div>
+            <div class="chart-container" id="chartWind" style="display:none"><canvas id="windChart"></canvas></div>
+            <div class="chart-container" id="chartRadar" style="display:none"><canvas id="radarChart"></canvas></div>
+            <div class="chart-container" id="chartDist" style="display:none"><canvas id="distChart"></canvas></div>
+
+            <!-- Session history -->
+            <div class="history-section">
+                <h3 class="section-title" style="margin-top:20px">📋 Session History</h3>
+                <div id="historyList" class="history-list">
+                    <div class="history-empty">No predictions yet</div>
+                </div>
+            </div>
+
+            <!-- Persistent log from weather_log.json -->
+            <div class="log-section">
+                <div class="log-header">
+                    <h3 class="section-title" style="margin:0">💾 Weather Log
+                        <span class="log-count-badge" id="logCount">0</span>
+                    </h3>
+                    <button class="btn-refresh" onclick="refreshLog()">↻ Refresh</button>
+                </div>
+                <div id="logContainer" class="history-list">
+                    <div class="history-empty">Loading...</div>
+                </div>
+            </div>
+        </aside>
+
+    </main>
+
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
